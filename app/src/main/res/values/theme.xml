@@ -1,0 +1,8 @@
+<resources>
+    <color name="space">#100D16</color>
+    <style name="Astraly" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/space</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#C5A3FF</item>
+    </style>
+</resources>
