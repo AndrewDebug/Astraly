@@ -29,9 +29,9 @@ fun Action(icon: ImageVector, label: String, enabled: Boolean = true, active: Bo
 }
 
 @Composable
-fun Cover(track: Track, modifier: Modifier) {
+fun Cover(track: Track, modifier: Modifier, artwork: ByteArray? = null) {
     val star = painterResource(R.drawable.star)
-    AsyncImage(track.cover, null, modifier.clip(MaterialTheme.shapes.medium)
+    AsyncImage(artwork ?: track.cover, null, modifier.clip(MaterialTheme.shapes.medium)
         .background(MaterialTheme.colorScheme.primaryContainer),
         placeholder = star, error = star, fallback = star, contentScale = ContentScale.Crop)
 }
@@ -48,8 +48,8 @@ fun TrackLabel(track: Track, modifier: Modifier = Modifier) {
 @Composable
 fun Transport(s: PlaybackState, player: Playback, large: Boolean = false) {
     val radius by animateDpAsState(if (s.playing) 18.dp else 28.dp, label = "Cantos")
-    val label = if (s.playing) "Pausar" else "Reproduzir"
-    val icon = if (s.playing) Icons.Default.Pause else Icons.Default.PlayArrow
+    val label = if (s.playRequested) "Pausar" else "Reproduzir"
+    val icon = if (s.playRequested) Icons.Default.Pause else Icons.Default.PlayArrow
     if (large) {
         FilledIconButton(onClick = player::toggle, shape = RoundedCornerShape(radius),
             modifier = Modifier.size(72.dp)) { Icon(icon, label, Modifier.size(38.dp)) }
@@ -64,7 +64,7 @@ fun Mini(s: PlaybackState, player: Playback, expand: () -> Unit) {
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
         Column {
             Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Cover(item, Modifier.size(52.dp))
+                Cover(item, Modifier.size(52.dp), s.artwork)
                 TrackLabel(item, Modifier.weight(1f).padding(horizontal = 10.dp))
                 Transport(s, player)
                 Action(Icons.Default.SkipNext, "Próxima", s.next, click = player::next)

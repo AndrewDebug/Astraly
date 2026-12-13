@@ -78,6 +78,7 @@ fun Search(model: AstralyModel) {
     var query by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
     val focus = LocalFocusManager.current
+    val resolving by model.resolving.collectAsStateWithLifecycle()
     val state by model.search.collectAsStateWithLifecycle()
     val key by model.apiKey.collectAsStateWithLifecycle()
     val submit = { focus.clearFocus(); model.submit(query) }
@@ -91,13 +92,17 @@ fun Search(model: AstralyModel) {
                 trailingIcon = { Action(Icons.Default.Search, "Pesquisar", query.isNotBlank(), click = submit) })
         }
         item {
-            Text("YouTube", style = MaterialTheme.typography.titleLarge)
-            Text(if (key.isBlank()) "Pesquisa pública via NewPipe" else "Pesquisa via YouTube Data API",
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (query.isNotBlank()) {
-                TextButton(onClick = {
-                    context.openLink("https://www.youtube.com/results?search_query=" + Uri.encode(query.trim()))
-                }) { Text("Pesquisar no YouTube ↗") }
+            if (query.contains("://")) {
+                Text("Para áudio autorizado, toque no link abaixo para validar o formato e tocar na fila. Vídeos usam o player oficial.")
+            } else {
+                Text("YouTube", style = MaterialTheme.typography.titleLarge)
+                Text(if (key.isBlank()) "Pesquisa pública via NewPipe" else "Pesquisa via YouTube Data API",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (query.isNotBlank()) {
+                    TextButton(onClick = {
+                        context.openLink("https://www.youtube.com/results?search_query=" + Uri.encode(query.trim()))
+                    }) { Text("Pesquisar no YouTube ↗") }
+                }
             }
         }
         if (state.items.isEmpty() && !state.loading && state.error == null && !state.hasMore) {
@@ -111,7 +116,13 @@ fun Search(model: AstralyModel) {
                 Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Cover(track, Modifier.width(112.dp).height(68.dp))
                     TrackLabel(track, Modifier.weight(1f).padding(horizontal = 10.dp))
-                    track.seconds?.let { Text(clock(it), style = MaterialTheme.typography.labelMedium) }
+                    if (resolving == track.id) {
+                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                    } else Column(horizontalAlignment = Alignment.End) {
+                        Text(if (track.audioUri == null) "Vídeo" else "Verificar",
+                            color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                        track.seconds?.let { Text(clock(it), style = MaterialTheme.typography.labelMedium) }
+                    }
                 }
             }
         }

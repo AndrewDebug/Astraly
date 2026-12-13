@@ -13,6 +13,7 @@ import com.astraly.music.R
 import com.astraly.music.data.remote.*
 import com.astraly.music.data.repository.Catalog
 import com.astraly.music.domain.model.Track
+import com.astraly.music.domain.model.PlaybackTarget
 import com.astraly.music.domain.repository.MusicRepository
 import com.astraly.music.domain.repository.SearchPage
 import com.astraly.music.playback.*
@@ -37,6 +38,11 @@ class AstralyModel(private val app: Application) : AndroidViewModel(app) {
         .map { it[black] ?: false }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val apiKey = MutableStateFlow("")
     val video = MutableStateFlow<String?>(null)
+    val videoChoice = MutableStateFlow<Track?>(null)
+    val resolving = MutableStateFlow<String?>(null)
+    private val audio by lazy { AudioResolver() }
+    private var selection: Job? = null
+    private var searchSource: MusicRepository? = null
     val notice = MutableStateFlow<String?>(null)
     private val repository: MusicRepository = Catalog(NewPipeProvider())
     private val dataApi: MusicRepository = Catalog(YouTube { apiKey.value })
@@ -53,19 +59,26 @@ class AstralyModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun submit(query: String) {
+        cancelSelection()
         pending?.cancel()
+        searchSource = null
         nextPage = null
         val id = sharedVideo(query)
         if (id != null || query.isBlank()) {
             results.value = SearchState()
-            video.value = id
+            if (id != null) offerVideo(id)
             return
         }
         if (query.contains("https://", true) || query.contains("http://", true)) {
-            results.value = SearchState(error = "Link inválido. Cole o link de um vídeo do YouTube.")
+            results.value = try {
+                SearchState(completed = true, items = listOf(audio.directLink(query.trim())))
+            } catch (e: SearchFailure) {
+                SearchState(error = e.message)
+            }
             return
         }
         val source = if (apiKey.value.isBlank()) repository else dataApi
+        searchSource = source
         load(SearchState(query = query.trim())) { source.firstPage(query) }
     }
 
@@ -98,20 +111,70 @@ class AstralyModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun cancelSelection() {
+        selection?.cancel()
+        resolving.value = null
+        videoChoice.value = null
+    }
+
+    fun offerVideo(id: String) {
+        cancelSelection()
+        videoChoice.value = Track(id, "Vídeo do YouTube", "")
+    }
+
+    fun openVideo() {
+        val requested = videoChoice.value ?: return
+        videoChoice.value = null
+        player.pause()
+        video.value = requested.id
+    }
+
     fun selectResult(track: Track) {
-        if (track.audioUri.isNullOrBlank()) {
-            player.pause()
-            video.value = track.id
-            return
+        cancelSelection()
+        val source = searchSource
+        resolving.value = track.id
+        selection = viewModelScope.launch {
+            try {
+                val target = withContext(Dispatchers.IO) {
+                    if (source == null) audio.resolve(track) else when (val resolved = source.resolve(track)) {
+                        is PlaybackTarget.Audio -> audio.resolve(resolved.track)
+                        else -> resolved
+                    }
+                }
+                ensureActive()
+                when (target) {
+                    is PlaybackTarget.OfficialVideo -> videoChoice.value = track.copy(id = target.id)
+                    is PlaybackTarget.Audio -> {
+                        if (player.state.value.ready) player.playResolved(target.track)
+                        else notice.value = "Serviço de áudio indisponível. Tente novamente."
+                    }
+                    null -> notice.value = "Nenhuma fonte de reprodução disponível."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ensureActive()
+                notice.value = (e as? SearchFailure)?.message ?: "Não foi possível verificar a mídia. Confira a conexão."
+            } finally {
+                if (isActive) resolving.value = null
+            }
         }
-        val items = results.value.items
-        val index = items.indexOfFirst { it.id == track.id }
-        if (index >= 0) player.start(items.drop(index) + items.take(index))
+    }
+
+    private fun startAudio(tracks: List<Track>) {
+        if (!player.state.value.ready) {
+            notice.value = "Serviço de áudio indisponível. Tente novamente."
+        } else if (tracks.isEmpty()) {
+            notice.value = "Nenhum arquivo de áudio acessível."
+        } else {
+            player.start(tracks)
+        }
     }
 
     private fun resource(id: Int) = "android.resource://${app.packageName}/$id"
     fun genesis() {
-        player.start(listOf(
+        cancelSelection()
+        startAudio(listOf(
             Track("orbita", "Órbita", "Astraly • Genesis", resource(R.raw.orbita_cover), 36, resource(R.raw.orbita)),
             Track("aurora", "Aurora", "Astraly • Genesis", resource(R.raw.aurora_cover), 36, resource(R.raw.aurora))
         ))
@@ -119,7 +182,8 @@ class AstralyModel(private val app: Application) : AndroidViewModel(app) {
 
     fun openFiles(files: List<Uri>) {
         if (files.isEmpty()) return
-        viewModelScope.launch {
+        cancelSelection()
+        selection = viewModelScope.launch {
             val tracks = withContext(Dispatchers.IO) {
                 files.filter { it.scheme == "content" }.map { uri ->
                     val label = runCatching {
@@ -134,11 +198,11 @@ class AstralyModel(private val app: Application) : AndroidViewModel(app) {
                                 reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
                         } finally { reader.release() }
                     }.getOrNull()
-                    Track(uri.toString(), metadata?.first ?: label, metadata?.second ?: "Arquivo local",
-                        audioUri = uri.toString())
+                    val id = "local-" + java.util.UUID.nameUUIDFromBytes(uri.toString().toByteArray())
+                    Track(id, metadata?.first ?: label, metadata?.second ?: "Arquivo local", audioUri = uri.toString())
                 }
             }
-            if (video.value == null) player.start(tracks)
+            if (video.value == null) startAudio(tracks)
         }
     }
     override fun onCleared() { player.close() }

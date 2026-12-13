@@ -16,6 +16,9 @@ data class PlaybackState(
     val queue: List<Track> = emptyList(),
     val index: Int = -1,
     val playing: Boolean = false,
+    val playRequested: Boolean = false,
+    val seekable: Boolean = false,
+    val artwork: ByteArray? = null,
     val buffering: Boolean = false,
     val position: Long = 0,
     val duration: Long = 0,
@@ -31,6 +34,7 @@ data class PlaybackState(
 interface Playback {
     val state: StateFlow<PlaybackState>
     fun start(tracks: List<Track>)
+    fun playResolved(track: Track)
     fun toggle()
     fun pause()
     fun seek(fraction: Float)
@@ -78,26 +82,54 @@ class SessionPlayback(context: Context, scope: CoroutineScope) : Playback, Playe
     private fun sync(p: Player) {
         val queue = List(p.mediaItemCount) { index ->
             val item = p.getMediaItemAt(index)
-            val meta = item.mediaMetadata
+            val meta = if (index == p.currentMediaItemIndex) p.mediaMetadata else item.mediaMetadata
             Track(item.mediaId, meta.title?.toString().orEmpty(), meta.artist?.toString().orEmpty(),
-                meta.artworkUri?.toString(), audioUri = item.mediaId)
+                meta.artworkUri?.toString(), audioUri = item.localConfiguration?.uri?.toString(),
+                audioMime = item.localConfiguration?.mimeType)
         }
         mutable.value = PlaybackState(
             ready = true, queue = queue, index = p.currentMediaItemIndex,
-            playing = p.playWhenReady && p.playbackState != Player.STATE_ENDED && p.playerError == null,
+            playing = p.isPlaying,
+            playRequested = p.playWhenReady && p.playbackState != Player.STATE_ENDED && p.playerError == null,
+            seekable = p.isCurrentMediaItemSeekable && p.duration > 0,
+            artwork = p.mediaMetadata.artworkData,
             buffering = p.playbackState == Player.STATE_BUFFERING,
             position = p.currentPosition.coerceAtLeast(0), duration = p.duration.coerceAtLeast(0),
             shuffle = p.shuffleModeEnabled, repeat = p.repeatMode, next = p.hasNextMediaItem(),
-            error = p.playerError?.let { "Falha no áudio (${it.errorCodeName}). Tente novamente ou escolha outro arquivo." }
+            error = p.playerError?.let {
+                when (it.errorCode) {
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Falha na conexão. Toque em reproduzir para tentar novamente."
+                    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "O servidor recusou o áudio ou o link expirou."
+                    PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+                    PlaybackException.ERROR_CODE_IO_NO_PERMISSION -> "Arquivo inacessível. Selecione-o novamente."
+                    else -> "Falha no áudio (${it.errorCodeName}). Tente novamente ou escolha outra faixa."
+                }
+            }
         )
     }
 
-    override fun start(tracks: List<Track>) {
-        val items = audioQueue(tracks).map {
-            val metadata = MediaMetadata.Builder().setTitle(it.title).setArtist(it.artist)
-                .setArtworkUri(it.cover?.let(Uri::parse)).build()
-            MediaItem.Builder().setMediaId(it.audioUri!!).setUri(it.audioUri).setMediaMetadata(metadata).build()
+    private fun mediaItem(track: Track): MediaItem {
+        val metadata = MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist)
+            .setArtworkUri(track.cover?.let(Uri::parse)).build()
+        return MediaItem.Builder().setMediaId(track.id).setUri(requireNotNull(track.audioUri))
+            .setMimeType(track.audioMime).setMediaMetadata(metadata).build()
+    }
+
+    override fun playResolved(track: Track) {
+        val item = audioQueue(listOf(track)).singleOrNull()?.let(::mediaItem) ?: return
+        player?.run {
+            val found = (0 until mediaItemCount).firstOrNull { getMediaItemAt(it).mediaId == item.mediaId }
+            val index = found ?: mediaItemCount
+            if (found == null) addMediaItem(item) else replaceMediaItem(index, item)
+            seekToDefaultPosition(index)
+            prepare()
+            play()
         }
+    }
+
+    override fun start(tracks: List<Track>) {
+        val items = audioQueue(tracks).map(::mediaItem)
         if (items.isEmpty()) return
         player?.run {
             setMediaItems(items)
@@ -108,7 +140,7 @@ class SessionPlayback(context: Context, scope: CoroutineScope) : Playback, Playe
 
     override fun toggle() {
         player?.run {
-            if (state.value.playing) pause() else {
+            if (state.value.playRequested) pause() else {
                 if (playbackState == Player.STATE_ENDED) seekToDefaultPosition()
                 if (playbackState == Player.STATE_IDLE) prepare()
                 play()
@@ -116,9 +148,17 @@ class SessionPlayback(context: Context, scope: CoroutineScope) : Playback, Playe
         }
     }
     override fun pause() { player?.pause() }
-    override fun seek(fraction: Float) { player?.seekTo((state.value.duration * fraction.coerceIn(0f,1f)).toLong()) }
-    override fun next() { player?.seekToNextMediaItem() }
-    override fun previous() { player?.run { if (hasPreviousMediaItem()) seekToPreviousMediaItem() else seekTo(0) } }
+    override fun seek(fraction: Float) {
+        val current = state.value
+        if (current.seekable) player?.seekTo((current.duration * fraction.coerceIn(0f, 1f)).toLong())
+    }
+    override fun next() { player?.run { if (hasNextMediaItem()) select(nextMediaItemIndex) } }
+    override fun previous() {
+        player?.run {
+            if (hasPreviousMediaItem()) select(previousMediaItemIndex)
+            else if (isCurrentMediaItemSeekable) seekTo(0)
+        }
+    }
     override fun shuffle() { player?.run { shuffleModeEnabled = !shuffleModeEnabled } }
     override fun repeat() {
         player?.run {
@@ -139,7 +179,14 @@ class SessionPlayback(context: Context, scope: CoroutineScope) : Playback, Playe
         }
     }
     override fun remove(index: Int) {
-        player?.run { if (index in 0 until mediaItemCount) removeMediaItem(index) }
+        player?.run {
+            if (index !in 0 until mediaItemCount) return
+            if (mediaItemCount == 1) {
+                pause()
+                stop()
+                clearMediaItems()
+            } else removeMediaItem(index)
+        }
     }
     override fun close() {
         closed = true

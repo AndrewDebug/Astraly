@@ -25,3 +25,5 @@ junit = { module = "junit:junit", version = "4.13.2" }
 json = { module = "org.json:json", version = "20250517" }
 newpipe = { module = "com.github.TeamNewPipe:NewPipeExtractor", version = "v0.27.1" }
 desugar = { module = "com.android.tools:desugar_jdk_libs_nio", version = "2.1.5" }
+androidTestCore = { module = "androidx.test:core", version = "1.6.1" }
+androidTestRunner = { module = "androidx.test:runner", version = "1.6.2" }

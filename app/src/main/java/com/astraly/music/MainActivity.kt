@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
     private fun receive(intent: Intent) {
         if (intent.action != Intent.ACTION_SEND) return
         val id = sharedVideo(intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty())
-        if (id != null) model.video.value = id
+        if (id != null) model.offerVideo(id)
         else model.notice.value = "Compartilhe um link de vídeo do YouTube."
     }
 }

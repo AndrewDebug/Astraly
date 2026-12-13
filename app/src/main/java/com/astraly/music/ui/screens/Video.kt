@@ -26,9 +26,12 @@ private class VideoView(context: Context, private val id: String) : WebView(cont
         webChromeClient = WebChromeClient()
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (!request.isForMainFrame) return false
-                if (request.url.scheme == "https") context.openLink(request.url.toString())
-                return true
+                // External navigation is only available through the explicit button.
+                val uri = request.url
+                if (uri.toString() == "about:blank") return false
+                if (uri.scheme != "https") return true
+                return request.isForMainFrame &&
+                    (uri.host != "www.youtube.com" || uri.path != "/embed/$id")
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {

@@ -8,7 +8,11 @@ Aplicativo de música em português brasileiro para Android 8.0 ou superior. O t
 
 No Início, toque em **Ouvir no Media3** para carregar Órbita e Aurora, dois estudos instrumentais de 36 segundos criados para o Astraly. Os arquivos WAV PCM mono a 22.050 Hz e as capas já estão no projeto. O gerador reproduzível está em [tools/genesis.py](tools/genesis.py) e usa Python 3 em sistema little-endian. O build não executa o gerador.
 
-**Abrir arquivos de áudio** usa o seletor do Android. Selecione um ou mais arquivos que tenha autorização para ouvir. A seleção substitui a fila. O formato e o acesso dependem do dispositivo e do provedor de documentos. A fila é temporária. Arquivos externos usam a estrela como capa.
+**Abrir arquivos de áudio** usa o seletor do Android. Selecione um ou mais arquivos que tenha autorização para ouvir. A seleção substitui a fila. O formato e o acesso dependem do dispositivo e do provedor de documentos. A fila é temporária. O player exibe a arte incorporada que o Media3 disponibilizar e usa a estrela quando não houver capa.
+
+Em **Pesquisa**, cole um link HTTPS direto de áudio que você tenha autorização para reproduzir, toque na lupa e no resultado **Verificar**. Para experimentar com áudio do projeto, use [Órbita em WAV](https://raw.githubusercontent.com/AndrewDebug/Astraly/main/app/src/main/res/raw/orbita.wav). A verificação consulta o servidor de origem e examina o tipo de conteúdo e o início do arquivo antes de enviá-lo ao Media3. A faixa entra na fila atual e começa a tocar se o dispositivo puder decodificá-la. Selecionar o mesmo link novamente reutiliza sua posição na fila.
+
+A verificação aceita assinaturas de MP3, AAC, WAV, FLAC, Ogg e M4A. Páginas HTML, playlists, links de vídeo e URLs que exigem autenticação não são fontes diretas suportadas. Use somente links públicos sem credenciais. A disponibilidade do seek depende da mídia e do suporte do servidor. O endereço é enviado ao host indicado, inclusive para validar redirecionamentos HTTPS, e não é usado como identificador da sessão.
 
 O miniplayer abre o player completo. Use a barra de progresso, os controles de faixa, a reprodução aleatória e a repetição de uma faixa ou de toda a fila. Em Fila, toque para escolher ou remova pelo botão X. O serviço Media3 fornece a sessão e a notificação para o áudio compatível em segundo plano.
 
@@ -16,7 +20,7 @@ O miniplayer abre o player completo. Use a barra de progresso, os controles de f
 
 A busca interna usa [NewPipe Extractor v0.27.1](https://github.com/TeamNewPipe/NewPipeExtractor/releases/tag/v0.27.1) por padrão. **Não é necessário configurar uma chave.** Em Pesquisa, digite **Red Hot Chili Peppers** e toque na lupa. Use **Carregar mais** ao fim da lista. Se uma página falhar, os resultados anteriores permanecem disponíveis para nova tentativa. A ordem das respostas e a disponibilidade dependem do YouTube.
 
-Para testar uma faixa, pesquise **Red Hot Chili Peppers I Could Die for You**, escolha o vídeo e toque em reproduzir no player oficial. Também é possível compartilhar um vídeo com o Astraly ou colar um link youtube.com/watch ou youtu.be. O botão **Pesquisar no YouTube** é um atalho externo separado.
+Para testar uma faixa, pesquise **Red Hot Chili Peppers I Could Die for You**, escolha o vídeo, confirme **Assistir no Astraly** e toque em reproduzir no player oficial. Cancelar mantém o áudio atual. Somente o botão **Abrir no YouTube** solicita um aplicativo externo durante a exibição. Também é possível compartilhar um vídeo com o Astraly ou colar um link youtube.com/watch ou youtu.be. O botão **Pesquisar no YouTube** é um atalho externo separado.
 
 O provedor usa o filtro de vídeos públicos do YouTube, em português do Brasil. Exibe título, canal, miniatura e duração quando disponíveis. A [extração do NewPipe](https://teamnewpipe.github.io/documentation/) depende de interfaces não oficiais, sujeitas a alterações, limites de consultas e verificações de acesso. Consulte os [termos do YouTube](https://www.youtube.com/t/terms) antes de distribuir. O aplicativo não resolve desafios de autenticação ou CAPTCHA. Um vídeo listado pode recusar incorporação. A presença no catálogo não autoriza extrair uma faixa de áudio.
 
@@ -41,6 +45,8 @@ O [workflow](.github/workflows/build.yml) executa em push, pull request ou dispa
 ```
 
 O APK fica em `app/build/outputs/apk/debug/app-debug.apk`. Não é necessário Android Studio. No Termux/PRoot ARM64, prefira o runner Ubuntu do GitHub Actions.
+
+Com um dispositivo ou emulador Android conectado, execute `./gradlew connectedDebugAndroidTest` para testar o serviço com os WAVs do Genesis. O teste aguarda avanço de posição, pausa, seek, retomada e mudança de faixa. O workflow de build não executa esse teste instrumentado.
 
 Os testes JVM verificam normalização, paginação, deduplicação, conversão de metadados, links, disponibilidade e filtragem da fila. Os testes automatizados são locais e não exigem o YouTube online. Para validar no Android, instale e abra o aplicativo, confira as três abas e reinicie após alternar o AMOLED. Siga a busca acima e teste também sem conexão. Depois, em modo avião, reproduza Genesis, alterne entre as telas, arraste a barra, pause, retome, avance, volte, altere a repetição e remova um item da fila. Bloqueie a tela e confira o áudio e os controles da notificação.
 

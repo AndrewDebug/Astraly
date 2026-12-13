@@ -1,6 +1,8 @@
 package com.astraly.music.data.remote
 
 import com.astraly.music.domain.model.Track
+import com.astraly.music.domain.model.PlaybackTarget
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.astraly.music.domain.repository.MusicProvider
 import java.io.IOException
 import java.time.Duration
@@ -12,8 +14,26 @@ import org.json.JSONException
 import org.json.JSONObject
 
 private val videoId = Regex("[A-Za-z0-9_-]{11}")
-private val link = Regex("""https?://(?:(?:(?:www|m|music)\.)?youtube\.com/(?:watch\?(?:[^\s#]*&)?v=|shorts/|live/|embed/)|youtu\.be/)([\w-]{11})(?![\w-])""", RegexOption.IGNORE_CASE)
-fun sharedVideo(text: String) = link.find(text)?.groupValues?.get(1)
+private val link = Regex("""https?://[^\s<>"]+""", RegexOption.IGNORE_CASE)
+private val youtubeHosts = setOf("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
+    "youtube-nocookie.com", "www.youtube-nocookie.com")
+
+fun sharedVideo(text: String): String? = link.findAll(text).firstNotNullOfOrNull { match ->
+    val url = match.value.trimEnd('.', ',', ')', ']').toHttpUrlOrNull() ?: return@firstNotNullOfOrNull null
+    if (url.username.isNotEmpty() || url.password.isNotEmpty()) return@firstNotNullOfOrNull null
+    val parts = url.pathSegments
+    val id = when {
+        url.host == "youtu.be" || url.host == "www.youtu.be" -> parts.firstOrNull()
+        url.host !in youtubeHosts -> null
+        parts.firstOrNull() == "watch" -> url.queryParameter("v")
+        parts.firstOrNull() in setOf("embed", "shorts", "live") -> parts.getOrNull(1)
+        else -> null
+    }
+    id?.takeIf(videoId::matches)
+}
+
+internal fun officialVideo(track: Track) =
+    track.id.takeIf(videoId::matches)?.let { PlaybackTarget.OfficialVideo(it) }
 
 class SearchFailure(message: String) : IOException(message)
 
@@ -47,6 +67,8 @@ internal fun decodeVideo(item: JSONObject): Track? {
 }
 
 class YouTube(private val key: () -> String) : MusicProvider {
+    override suspend fun resolve(track: Track) = officialVideo(track)
+
     private val http = OkHttpClient.Builder().callTimeout(18, TimeUnit.SECONDS)
         .followRedirects(false).build()
 

@@ -26,7 +26,7 @@ fun FullPlayer(s: PlaybackState, player: Playback, queue: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(colors.surfaceContainerHigh,
         colors.background))).verticalScroll(rememberScrollState()).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Cover(item, Modifier.widthIn(max = 360.dp).fillMaxWidth().aspectRatio(1f))
+        Cover(item, Modifier.widthIn(max = 360.dp).fillMaxWidth().aspectRatio(1f), s.artwork)
         Spacer(Modifier.height(24.dp))
         Text(item.title, style = MaterialTheme.typography.headlineSmall)
         Text(item.artist, color = colors.onSurfaceVariant)
@@ -34,7 +34,7 @@ fun FullPlayer(s: PlaybackState, player: Playback, queue: () -> Unit) {
         var drag by remember(item.id) { mutableStateOf<Float?>(null) }
         if (s.buffering) LinearProgressIndicator(Modifier.fillMaxWidth())
         Slider(value = drag ?: s.fraction, onValueChange = { drag = it },
-            enabled = s.duration > 0, onValueChangeFinished = {
+            enabled = s.seekable, onValueChangeFinished = {
                 drag?.let(player::seek)
                 drag = null
             })
@@ -65,7 +65,7 @@ fun QueueScreen(s: PlaybackState, player: Playback) {
             Surface(onClick = { player.select(index) }, shape = MaterialTheme.shapes.medium,
                 color = if (index == s.index) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
                 Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Cover(track, Modifier.size(54.dp))
+                    Cover(track, Modifier.size(54.dp), s.artwork.takeIf { index == s.index })
                     TrackLabel(track, Modifier.weight(1f).padding(horizontal = 12.dp))
                     Action(Icons.Default.Close, "Remover ${track.title}") { player.remove(index) }
                 }

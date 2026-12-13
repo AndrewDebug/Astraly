@@ -4,6 +4,8 @@ import com.astraly.music.domain.model.Track
 import com.astraly.music.domain.repository.*
 
 class Catalog(private val provider: MusicProvider) : MusicRepository {
+    override suspend fun resolve(track: Track) = provider.resolve(track)
+
     override suspend fun search(query: String): List<Track> = firstPage(query).items
 
     override suspend fun firstPage(query: String): SearchPage =

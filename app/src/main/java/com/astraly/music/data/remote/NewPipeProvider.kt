@@ -34,6 +34,9 @@ internal fun youtubeTrack(item: StreamInfoItem): Track? {
 }
 
 class NewPipeProvider : MusicProvider {
+    // YouTube search identifies a video, not a grant for standalone audio.
+    override suspend fun resolve(track: Track) = officialVideo(track)
+
     override suspend fun search(query: String) = firstPage(query).items
 
     override suspend fun firstPage(query: String): SearchPage = load(query, null)

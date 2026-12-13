@@ -24,6 +24,7 @@ fun Astraly(model: AstralyModel) {
     val black by model.amoled.collectAsStateWithLifecycle()
     val s by model.player.state.collectAsStateWithLifecycle()
     val video by model.video.collectAsStateWithLifecycle()
+    val choice by model.videoChoice.collectAsStateWithLifecycle()
     val notice by model.notice.collectAsStateWithLifecycle()
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
@@ -42,8 +43,8 @@ fun Astraly(model: AstralyModel) {
             model.notice.value = null
         }
     }
-    LaunchedEffect(video, s.playing) {
-        if (video != null && s.playing) model.player.pause()
+    LaunchedEffect(video, s.playRequested) {
+        if (video != null && s.playRequested) model.player.pause()
     }
     SpaceTheme(black) {
         Box {
@@ -82,6 +83,14 @@ fun Astraly(model: AstralyModel) {
                     composable("Tocando agora") { FullPlayer(s, model.player) { nav.navigate("Fila") } }
                     composable("Fila") { QueueScreen(s, model.player) }
                 }
+            }
+            choice?.let { item ->
+                val dismiss = { model.videoChoice.value = null }
+                AlertDialog(onDismissRequest = dismiss,
+                    title = { Text(item.title, maxLines = 3) },
+                    text = { Text("Esta mídia exige o player oficial do YouTube com vídeo visível. O áudio atual só será pausado se você abrir o vídeo.") },
+                    confirmButton = { TextButton(onClick = model::openVideo) { Text("Assistir no Astraly") } },
+                    dismissButton = { TextButton(onClick = dismiss) { Text("Cancelar") } })
             }
             video?.let { Video(it) { model.video.value = null } }
         }
